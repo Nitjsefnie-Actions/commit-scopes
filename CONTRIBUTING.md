@@ -36,12 +36,16 @@ python -m pytest -n auto tests/
 python -m ruff check --select E9,F63,F7,F82 .
 git ls-files "*.py" | xargs python -m pycodestyle
 git ls-files "*.py" | xargs pylint --rcfile=.pylintrc
-pyright --outputjson > /tmp/pyright-report.json
-python scripts/ci/type_ratchet.py /tmp/pyright-report.json
 actionlint -color .github/workflows/*.yml
 zizmor --no-progress action.yml .github/workflows/
 git diff --check
 ```
+
+The type gate runs through `Nitjsefnie-Actions/type-ratchet`. To check a
+working tree as CI does, run the commands in that action's README
+[Local use](https://github.com/Nitjsefnie-Actions/type-ratchet#local-use)
+section, fetching `type_ratchet.py` at the commit `.github/workflows/types.yml`
+pins.
 
 pytest runs every `tests/test_*.py` module; `tests/conftest.py` gives each test
 its private `tmp` directory and fails the run on a module that collects no test
@@ -64,8 +68,10 @@ pylint's checked in policy (`.pylintrc`) turns the style categories off; every
 per-message disable in it names the real finding that forced it. The type gate
 is the ratchet: pyright's error count is compared against
 `pyright-baseline.json` and fails only when it rises. Fix the error instead
-of editing the baseline; lower the baseline in the same commit as the fix it
-records. Never raise the recorded number to admit a new error.
+of editing the baseline. A pull request that fixes errors may lower
+`error_count` itself with the Local use `--tighten` command; otherwise the
+push to `main` lowers it. Never raise the recorded number to admit a new
+error.
 
 Use strict test-driven development: add a behavioral regression, run it RED for
 the intended reason, implement the smallest fix, and run it GREEN. For gate

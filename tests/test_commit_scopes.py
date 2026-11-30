@@ -97,7 +97,7 @@ def test_names_derived_from_this_repository(tmp):
     assert _load().workflow_name_set(ROOT) == {
         'actionlint', 'types', 'tests', 'codeql', 'pr gate',
         'claim', 'scorecard', 'secrets', 'audit', 'lint',
-        'test-ratchet comment', 'ratchet push', 'comment share', 'size baseline',
+        'test-ratchet comment', 'comment share', 'size baseline',
         'release dispatch', 'pin test screen'}
 
 

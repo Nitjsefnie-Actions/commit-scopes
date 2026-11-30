@@ -4,7 +4,8 @@
     "macos-latest / Python 3.14": {
       "tests/test_commit_scopes.py": [
         12.8,
-        5.56
+        5.56,
+        28.38
       ],
       "tests/test_conftest.py": [
         7.74,

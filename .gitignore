@@ -49,12 +49,10 @@ scripts/*
 !scripts/ci/
 scripts/ci/*
 !scripts/ci/commit_scopes.py
-!scripts/ci/release_dispatch.py
 !tests/
 tests/*
 !tests/_util.py
 !tests/conftest.py
 !tests/test_conftest.py
 !tests/test_commit_scopes.py
-!tests/test_release_dispatch.py
 !tests/test_workflows.py

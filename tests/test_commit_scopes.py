@@ -94,8 +94,7 @@ def _run_gate(tmp, repo, *extra, env=None):
 
 def test_names_derived_from_this_repository(tmp):
     del tmp
-    module = _load()
-    assert module.workflow_name_set(ROOT) == {
+    assert _load().workflow_name_set(ROOT) == {
         'actionlint', 'types', 'tests', 'codeql', 'pr gate',
         'claim', 'scorecard', 'secrets', 'audit', 'lint',
         'test-ratchet comment', 'ratchet push', 'comment share', 'size baseline',
@@ -474,7 +473,8 @@ def test_composite_step_judges_the_workspace_it_runs_in(tmp):
             inputs = {'root': str(repo)}
         if 'push-before' in inputs:
             inputs = {'push-before': _git(repo, 'rev-parse', 'HEAD').strip()}
-        values = {'${{ github.action_path }}': str(ROOT), '${{ github.workspace }}': str(workspace),
+        values = {'${{ github.action_path }}': str(ROOT),
+                  '${{ github.workspace }}': str(root / 'host'),  # a container job's host path
                   '${{ github.event.repository.default_branch }}': 'main'}
         for name, spec in metadata['inputs'].items():  # an input not given takes its default
             values[f'${{{{ inputs.{name} }}}}'] = inputs.get(name) or values.get(
@@ -485,4 +485,4 @@ def test_composite_step_judges_the_workspace_it_runs_in(tmp):
         run = step['run'].replace('python3', f'"{Path(sys.executable).as_posix()}"', 1)
         done = subprocess.run([_action_bash(), '-c', run], cwd=root, env=environment,
                               capture_output=True, text=True, timeout=60, check=False)
-        assert done.returncode == code, (subject, inputs, done.stdout, done.stderr)
+        assert (done.returncode, done.stderr) == (code, ''), (subject, inputs, done.stdout)

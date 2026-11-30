@@ -98,7 +98,7 @@ def test_names_derived_from_this_repository(tmp):
         'actionlint', 'types', 'tests', 'codeql', 'pr gate',
         'claim', 'scorecard', 'secrets', 'audit', 'lint',
         'test-ratchet comment', 'comment share', 'size baseline',
-        'release dispatch', 'pin test screen'}
+        'release dispatch', 'pin test screen', 'readme-pin'}
 
 
 def test_every_workflow_path_contributes_its_name(tmp):

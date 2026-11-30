@@ -27,7 +27,8 @@
     "macos-latest / Python 3.15": {
       "tests/test_commit_scopes.py": [
         6.18,
-        11.87
+        11.87,
+        18.75
       ],
       "tests/test_conftest.py": [
         6.28,
@@ -46,7 +47,8 @@
     "ubuntu-latest / Python 3.14": {
       "tests/test_commit_scopes.py": [
         3.72,
-        4.85
+        4.85,
+        9.7
       ],
       "tests/test_conftest.py": [
         7.39,
@@ -66,7 +68,8 @@
     "ubuntu-latest / Python 3.15": {
       "tests/test_commit_scopes.py": [
         4.55,
-        3.01
+        3.01,
+        11.37
       ],
       "tests/test_conftest.py": [
         7.14,
@@ -85,14 +88,16 @@
     "windows-latest / Python 3.14": {
       "tests/test_commit_scopes.py": [
         29.97,
-        19.55
+        19.55,
+        59.75
       ],
       "tests/test_conftest.py": [
         11.83,
         16.64
       ],
       "tests/test_release_dispatch.py": [
-        1.78
+        1.78,
+        3.04
       ],
       "tests/test_type_ratchet.py": [
         0.89
@@ -105,7 +110,8 @@
       "tests/test_commit_scopes.py": [
         18.32,
         24.88,
-        31.76
+        31.76,
+        65.31
       ],
       "tests/test_conftest.py": [
         8.72,

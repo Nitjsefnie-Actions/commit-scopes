@@ -49,10 +49,10 @@ def _commit(repo, subject, files):
     _git(repo, 'commit', '-m', subject)
 
 
-def _fixture(tmp, *, head_subject, base_files=None):
+def _fixture(tmp, *, head_subject, base_files=None, object_format='sha1'):
     """origin (bare) + repo; the head commit's subject is the one under test."""
     repo = Path(tmp) / 'repo'
-    _git(tmp, 'init', '-b', 'main', str(repo))
+    _git(tmp, 'init', '-b', 'main', f'--object-format={object_format}', str(repo))
     _config(repo)
     files = {
         '.github/workflows/actionlint.yml':
@@ -84,12 +84,12 @@ def _plumbed_commit(repo, subject, workflows):
     run('update-ref', 'HEAD', run('commit-tree', tree, '-p', 'HEAD', '-m', subject))
 
 
-def _run_gate(tmp, repo, *extra):
+def _run_gate(tmp, repo, *extra, env=None):
     del tmp
     return subprocess.run(
         [sys.executable, str(ROOT / 'scripts/ci/commit_scopes.py'),
          '--root', str(repo), *extra],
-        check=False, capture_output=True, text=True)
+        check=False, capture_output=True, text=True, env={**os.environ, **(env or {})})
 
 
 def test_names_derived_from_this_repository(tmp):
@@ -107,6 +107,8 @@ def test_every_workflow_path_contributes_its_name(tmp):
     names = {b'\xc3\xbcber': 'uber', b'a\rb': 'cr', b'a\nb': 'lf', b'a\r\nb': 'crlf', b'\xff': 'ff'}
     _plumbed_commit(repo, 'fix(cr): x', {p: f'name: {n}\non: push\n' for p, n in names.items()})
     assert _load().workflow_name_set(repo) == {'actionlint', *names.values()}
+    stems = {'actionlint', 'über', 'a\rb', 'a\nb', 'a\r\nb', '\udcff'}
+    assert _load().workflow_name_set(repo, stems=True) == {*names.values(), *stems}
     done = _run_gate(tmp, repo)
     assert done.returncode == 1 and 'scope `cr` is the name' in done.stdout, done.stderr
 
@@ -144,6 +146,60 @@ def test_spaced_workflow_scope_is_judged(tmp):
         assert printed in done.stdout, (subject, done.stdout)
 
 
+def test_switch_inputs_through_the_cli(tmp):
+    stems, fold = 'COMMIT_SCOPES_WORKFLOW_STEMS', 'COMMIT_SCOPES_CASE_INSENSITIVE'
+    base = {'.github/workflows/pr-gate.yml': 'name: Pr Gate\non: push\n',
+            '.github/workflows/s.yml': 'name: Straße\non: push\n'}
+    for index, (subject, env, code, printed) in enumerate((
+            ('fix(pr-gate): x', {}, 0, 'Examined 1 commit subject in'),
+            ('fix(pr-gate): x', {stems: 'true'}, 1, 'scope `pr-gate` is the name'),
+            ('fix(pr gate): x', {stems: 'false', fold: 'false'}, 0, 'Examined 1 commit subject'),
+            ('Fix(pr gate): x', {}, 0, '; 1 not examined.'),
+            ('Fix(PR GATE): x', {fold: 'true'}, 1, 'scope `PR GATE` is the name'),
+            ('CI(pr gate): x', {fold: 'true'}, 0, 'Examined 1 commit subject in'),
+            ('fix(STRASSE): x', {fold: 'true', 'PYTHONUTF8': '1'}, 1, 'scope `STRASSE`'),
+            ('fix(PR-GATE): x', {fold: 'true', stems: 'true'}, 1, 'scope `PR-GATE`'),
+            ('ci: clean', {stems: 'yes'}, 1, f"{stems} is 'yes'"),
+            ('ci: clean', {fold: 'True'}, 1, f"{fold} is 'True'"))):
+        root = Path(tmp) / str(index)
+        root.mkdir()
+        repo, _ = _fixture(root, head_subject=subject, base_files=base)
+        done = _run_gate(root, repo, env=env)
+        assert done.returncode == code, (subject, env, done.stdout, done.stderr)
+        assert printed in done.stdout + done.stderr, (subject, env, done.stdout, done.stderr)
+
+
+def test_push_before_judges_its_own_range(tmp):
+    repo, _ = _fixture(tmp, head_subject='fix(actionlint): rewritten flag')
+    _git(repo, 'push', 'origin', 'main')  # origin/main..HEAD is now empty
+    base, head = (_git(repo, 'rev-parse', ref).strip() for ref in ('HEAD~1', 'HEAD'))
+    orphan = _git(repo, 'commit-tree', 'HEAD^{tree}', '-m', 'unrelated').strip()
+    for before, code, printed in (
+            ('', 0, 'Examined 0 commit subjects in origin/main..HEAD'),
+            (base, 1, f'1 commit in {base}..HEAD pairs'),
+            (head, 0, f'Examined 0 commit subjects in {head}..HEAD'),
+            ('0' * 40, 1, 'all zeros'),
+            (base[:39], 1, 'not a 40- or 64-hex'),
+            (base + 'a', 1, 'not a 40- or 64-hex'),
+            ('f' * 40, 1, 'cannot establish whether'),
+            (orphan, 1, 'is not an ancestor of HEAD')):
+        done = _run_gate(tmp, repo, env={'COMMIT_SCOPES_PUSH_BEFORE': before})
+        assert done.returncode == code, (before, done.stdout, done.stderr)
+        assert printed in done.stdout + done.stderr, (before, done.stdout, done.stderr)
+    # A push checkout is one commit deep, so `before` exists only once the gate unshallows.
+    shallow = Path(tmp) / 'shallow'
+    _git(tmp, 'clone', '--depth', '1', (Path(tmp) / 'origin.git').as_uri(), str(shallow))
+    done = _run_gate(tmp, shallow, env={'COMMIT_SCOPES_PUSH_BEFORE': base})
+    assert done.returncode == 1 and f'1 commit in {base}..HEAD' in done.stdout, done.stderr
+    (Path(tmp) / 'sha256').mkdir()
+    repo, _ = _fixture(Path(tmp) / 'sha256', head_subject='fix(actionlint): rewritten flag',
+                       object_format='sha256')
+    base = _git(repo, 'rev-parse', 'HEAD~1').strip()
+    done = _run_gate(tmp, repo, env={'COMMIT_SCOPES_PUSH_BEFORE': base})
+    assert len(base) == 64 and done.returncode == 1, (done.stdout, done.stderr)
+    assert f'1 commit in {base}..HEAD pairs' in done.stdout
+
+
 def test_scope_read_by_the_gates_own_rule(tmp):
     del tmp
     module = _load()
@@ -179,42 +235,6 @@ def test_only_outgoing_range_is_judged(tmp):
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert 'No commit pairs a workflow-name scope' in done.stdout
     assert 'Examined 1 commit subject in origin/main..HEAD' in done.stdout
-
-
-def test_trailing_comment_refused(tmp):
-    del tmp
-    module = _load()
-    text = 'name: tests # prose\njobs:\n  suites:\n    steps: []\n'
-    try:
-        module.workflow_name('w.yml', text)
-    except module.GateError as refusal:
-        assert 'trailing comment' in str(refusal)
-    else:
-        raise AssertionError('a trailing comment must refuse, not strip')
-
-
-def test_name_continuation_refused(tmp):
-    del tmp
-    module = _load()
-    text = 'name: tests\n  continued: yes\njobs:\n  suites:\n    steps: []\n'
-    try:
-        module.workflow_name('w.yml', text)
-    except module.GateError as refusal:
-        assert 'continues onto an indented line' in str(refusal)
-    else:
-        raise AssertionError('a continued name must refuse, not join')
-
-
-def test_two_names_refused(tmp):
-    del tmp
-    module = _load()
-    text = 'name: a\nname: b\njobs:\n  suites:\n    steps: []\n'
-    try:
-        module.workflow_name('w.yml', text)
-    except module.GateError as refusal:
-        assert 'cannot be established' in str(refusal)
-    else:
-        raise AssertionError('two names must refuse, not guess')
 
 
 def test_job_level_name_is_not_collected(tmp):
@@ -310,7 +330,12 @@ def test_name_value_refusals(tmp):
             ('name: >\n  folded\njobs:\n  suites:\n    steps: []\n',
              'not a plain scalar'),
             ('name: "tests"\njobs:\n  suites:\n    steps: []\n', 'not a plain scalar'),
-            ('on: push\njobs:\n  suites:\n    steps: []\n', 'no top-level `name:`')):
+            ('on: push\njobs:\n  suites:\n    steps: []\n', 'no top-level `name:`'),
+            ('name: # todo\njobs:\n  suites:\n    steps: []\n', 'carries only a comment'),
+            ('name: tests # prose\njobs:\n  suites:\n    steps: []\n', 'trailing comment'),
+            ('name: tests\n  continued: yes\njobs:\n  suites:\n    steps: []\n',
+             'continues onto an indented line'),
+            ('name: a\nname: b\njobs:\n  suites:\n    steps: []\n', 'cannot be established')):
         try:
             module.workflow_name('w.yml', text)
         except module.GateError as refusal:
@@ -430,17 +455,34 @@ def test_composite_step_judges_the_workspace_it_runs_in(tmp):
     assert metadata['runs']['using'] == 'composite'
     [step] = metadata['runs']['steps']
     assert step['shell'] == 'bash'
-    expressions = {'${{ github.action_path }}': str(ROOT),
-                   '${{ github.event.repository.default_branch }}': 'main'}
-    for index, (subject, code) in enumerate((('fix(actionlint): rewritten flag', 1),
-                                             ('ci(actionlint): the workflow moves', 0))):
+    base = {'.github/workflows/pr-gate.yml': 'name: pr gate\non: push\n'}
+    for index, (subject, inputs, code) in enumerate((
+            ('fix(actionlint): rewritten flag', {}, 1),
+            ('ci(actionlint): the workflow moves', {}, 0),
+            ('fix(actionlint): rewritten flag', {'root': 'the fixture'}, 1),
+            ('fix(pr-gate): x', {}, 0),
+            ('fix(pr-gate): x', {'workflow-stems': 'true'}, 1),
+            ('Fix(actionlint): x', {'case-insensitive': 'true'}, 1),
+            ('fix(actionlint): rewritten flag', {'push-before': 'its head'}, 0))):
         root = Path(tmp) / str(index)
         root.mkdir()
-        repo, _ = _fixture(root, head_subject=subject)
-        environment = {**os.environ, 'GITHUB_WORKSPACE': str(repo)}
-        environment.update({key: expressions[value] for key, value in step['env'].items()})
+        repo, _ = _fixture(root, head_subject=subject, base_files=base)
+        workspace = repo
+        if 'root' in inputs:  # a clean workspace, so only the root input can make this red
+            (root / 'ws').mkdir()
+            workspace, _ = _fixture(root / 'ws', head_subject='ci: clean')
+            inputs = {'root': str(repo)}
+        if 'push-before' in inputs:
+            inputs = {'push-before': _git(repo, 'rev-parse', 'HEAD').strip()}
+        values = {'${{ github.action_path }}': str(ROOT), '${{ github.workspace }}': str(workspace),
+                  '${{ github.event.repository.default_branch }}': 'main'}
+        for name, spec in metadata['inputs'].items():  # an input not given takes its default
+            values[f'${{{{ inputs.{name} }}}}'] = inputs.get(name) or values.get(
+                spec['default'], str(spec['default']))
+        environment = {**os.environ, 'GITHUB_WORKSPACE': str(workspace)}
+        environment.update({key: values[value] for key, value in step['env'].items()})
         # The interpreter's name varies by OS; the step's paths and arguments are under test.
         run = step['run'].replace('python3', f'"{Path(sys.executable).as_posix()}"', 1)
         done = subprocess.run([_action_bash(), '-c', run], cwd=root, env=environment,
                               capture_output=True, text=True, timeout=60, check=False)
-        assert done.returncode == code, (subject, done.stdout, done.stderr)
+        assert done.returncode == code, (subject, inputs, done.stdout, done.stderr)

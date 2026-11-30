@@ -42,8 +42,8 @@ WHAT IT CANNOT SEE, and says so rather than guessing:
     `commit-scopes` names no workflow and stays outside the rule, since a scope
     is compared exactly, inner spaces included.
 
-Runs on the standard library alone, and reads blobs with
-`git cat-file blob HEAD:<path>`: in CI the working tree and HEAD are the same
+Runs on the standard library alone, and reads each blob by the object id
+HEAD's tree lists for it: in CI the working tree and HEAD are the same
 commit, and at review time the tree somebody is editing is not the tree any
 gate has agreed to judge.
 
@@ -69,17 +69,18 @@ class GateError(Exception):
     """This run could not establish the answer, and says so instead."""
 
 
-def git(root, *arguments, what):
-    """Run one git command in `root` and return its stdout.
+def git(root, *arguments, what, text=True):
+    """Run one git command in `root` and return its stdout, as bytes unless `text`.
 
     Every call goes through here because a guard that reads its own error as a
     clean tree is the false green this exists to prevent: a non-zero status is
     a refusal naming what was being attempted, never an empty answer.
     """
     command = ("git", "-C", str(root)) + arguments
-    done = subprocess.run(command, capture_output=True, text=True)
+    done = subprocess.run(command, capture_output=True, text=text)
     if done.returncode != 0:
-        detail = done.stderr.strip() or "no output"
+        stderr = done.stderr if text else done.stderr.decode(errors="replace")
+        detail = stderr.strip() or "no output"
         raise GateError(
             f"cannot {what}: `{' '.join(command)}` exited {done.returncode}: {detail}")
     return done.stdout
@@ -119,9 +120,18 @@ def skippable(line):
 
 
 def tracked_files(root):
-    return tuple(f for f in
-                 git(root, "ls-tree", "-r", "--name-only", "--full-tree", "HEAD",
-                     what="list the tracked tree").split("\n") if f)
+    """{path: object id} for HEAD's tree, each path exactly as git stores it.
+
+    Bytes split on NUL: a newline-split listing C-quotes a non-ASCII or
+    control byte, and text mode turns a CR in a name into LF.
+    """
+    files = {}
+    for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD",
+                     what="list the tracked tree", text=False).split(b"\0"):
+        if entry:
+            meta, _, path = entry.partition(b"\t")
+            files[path.decode("utf-8", "surrogateescape")] = meta.split(b" ")[2].decode()
+    return files
 
 
 def workflow_files(files):
@@ -212,8 +222,7 @@ def workflow_name_set(root):
     for workflow in workflow_files(files):
         names.add(workflow_name(
             workflow,
-            git(root, "cat-file", "blob", f"HEAD:{workflow}",
-                what=f"read {workflow}")))
+            git(root, "cat-file", "blob", files[workflow], what=f"read {workflow}")))
     if not names:
         raise GateError(
             f"no workflow under {WORKFLOW_DIR}/ carries a readable `name:`, "

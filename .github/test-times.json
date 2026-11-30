@@ -14,12 +14,6 @@
         4.16,
         17.83
       ],
-      "tests/test_release_dispatch.py": [
-        0.94
-      ],
-      "tests/test_type_ratchet.py": [
-        0.66
-      ],
       "tests/test_workflows.py": [
         0.22
       ]
@@ -34,12 +28,6 @@
         6.28,
         12.76
       ],
-      "tests/test_release_dispatch.py": [
-        0.8
-      ],
-      "tests/test_type_ratchet.py": [
-        0.31
-      ],
       "tests/test_workflows.py": [
         0.16
       ]
@@ -48,18 +36,13 @@
       "tests/test_commit_scopes.py": [
         3.72,
         4.85,
-        9.7
+        9.7,
+        12.46
       ],
       "tests/test_conftest.py": [
         7.39,
         9.61,
         13.9
-      ],
-      "tests/test_release_dispatch.py": [
-        0.75
-      ],
-      "tests/test_type_ratchet.py": [
-        0.46
       ],
       "tests/test_workflows.py": [
         0.21
@@ -75,12 +58,6 @@
         7.14,
         14.59
       ],
-      "tests/test_release_dispatch.py": [
-        0.68
-      ],
-      "tests/test_type_ratchet.py": [
-        0.57
-      ],
       "tests/test_workflows.py": [
         0.18
       ]
@@ -94,13 +71,6 @@
       "tests/test_conftest.py": [
         11.83,
         16.64
-      ],
-      "tests/test_release_dispatch.py": [
-        1.78,
-        3.04
-      ],
-      "tests/test_type_ratchet.py": [
-        0.89
       ],
       "tests/test_workflows.py": [
         0.31
@@ -117,13 +87,6 @@
         8.72,
         14.22,
         18.88
-      ],
-      "tests/test_release_dispatch.py": [
-        1.28,
-        2.36
-      ],
-      "tests/test_type_ratchet.py": [
-        0.53
       ],
       "tests/test_workflows.py": [
         0.23

@@ -30,7 +30,7 @@ so a step without `with:` is unchanged:
 | `workflow-stems` | `'false'` | `'true'` adds each workflow file's stem (its filename without `.yml` or `.yaml`) to the refused names beside its top-level `name:`, so `fix(pr-gate): x` is refused through `pr-gate.yml` named `pr gate`. |
 | `push-before` | empty | A commit id: the range judged becomes `<push-before>..HEAD`, for a push event's `${{ github.event.before }}`. The run refuses when the value is all zeros (a new branch or a first push), is not a 40- or 64-character lowercase hex commit id, or is not an ancestor of `HEAD` (a force push). |
 | `case-insensitive` | `'false'` | `'true'` parses a type of either case and compares type, scope and workflow names case-folded: `CI(Lint): x` is the `ci` type, and `Fix(Lint): x` is refused against a workflow named `lint`. |
-| `root` | `${{ github.workspace }}` | The directory whose `HEAD` and workflows are judged, such as a merge-tree worktree in a `workflow_run` job whose workspace is the base checkout. |
+| `root` | empty | The directory whose `HEAD` and workflows are judged, such as a merge-tree worktree in a `workflow_run` job whose workspace is the base checkout. Empty judges the job's workspace, `$GITHUB_WORKSPACE`, which is also the path a `container:` job can reach. |
 
 `workflow-stems` and `case-insensitive` take only `'true'` or `'false'`; any
 other value is a refusal, not a default.

@@ -1,6 +1,19 @@
 name: Commit scopes
-description: Fail a pull request commit whose scope names a workflow while its type is not ci.
+description: Fail a commit whose scope names a workflow while its type is not ci.
 author: Nitjsefnie
+inputs:
+  workflow-stems:
+    description: "'true' adds each workflow file's stem to the refused names beside its top-level name:."
+    default: 'false'
+  push-before:
+    description: The commit a push replaced; when set, the range judged is <push-before>..HEAD.
+    default: ''
+  case-insensitive:
+    description: "'true' parses a type of either case and compares type, scope and workflow names case-folded."
+    default: 'false'
+  root:
+    description: The directory whose HEAD and workflows are judged.
+    default: ${{ github.workspace }}
 runs:
   using: composite
   steps:
@@ -9,4 +22,8 @@ runs:
       env:
         COMMIT_SCOPES_ACTION_PATH: ${{ github.action_path }}
         COMMIT_SCOPES_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-      run: python3 "$COMMIT_SCOPES_ACTION_PATH/scripts/ci/commit_scopes.py" --root "$GITHUB_WORKSPACE"
+        COMMIT_SCOPES_ROOT: ${{ inputs.root }}
+        COMMIT_SCOPES_WORKFLOW_STEMS: ${{ inputs.workflow-stems }}
+        COMMIT_SCOPES_PUSH_BEFORE: ${{ inputs.push-before }}
+        COMMIT_SCOPES_CASE_INSENSITIVE: ${{ inputs.case-insensitive }}
+      run: python3 "$COMMIT_SCOPES_ACTION_PATH/scripts/ci/commit_scopes.py" --root "$COMMIT_SCOPES_ROOT"

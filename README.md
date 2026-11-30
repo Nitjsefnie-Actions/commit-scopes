@@ -1,7 +1,6 @@
 # commit-scopes
 
-Fail a pull request commit whose scope names a workflow while its type is not
-`ci`.
+Fail a commit whose scope names a workflow while its type is not `ci`.
 
 A repository's CONTRIBUTING can allow a workflow's `name:` as a commit scope
 only with the `ci` type: `ci(claim)` changes the workflow, while `fix(claim)`
@@ -21,24 +20,40 @@ library only). The action fetches the repository's default branch itself.
 ```
 
 Put the step in a job that is already a required check: a new job is a new
-required context only once the ruleset names it. The action has no inputs.
+required context only once the ruleset names it.
+
+Every input defaults to the behaviour under [What it checks](#what-it-checks),
+so a step without `with:` is unchanged:
+
+| Input | Default | Effect |
+|---|---|---|
+| `workflow-stems` | `'false'` | `'true'` adds each workflow file's stem (its filename without `.yml` or `.yaml`) to the refused names beside its top-level `name:`, so `fix(pr-gate): x` is refused through `pr-gate.yml` named `pr gate`. |
+| `push-before` | empty | A commit id: the range judged becomes `<push-before>..HEAD`, for a push event's `${{ github.event.before }}`. The run refuses when the value is all zeros (a new branch or a first push), is not a 40- or 64-character lowercase hex commit id, or is not an ancestor of `HEAD` (a force push). |
+| `case-insensitive` | `'false'` | `'true'` parses a type of either case and compares type, scope and workflow names case-folded: `CI(Lint): x` is the `ci` type, and `Fix(Lint): x` is refused against a workflow named `lint`. |
+| `root` | `${{ github.workspace }}` | The directory whose `HEAD` and workflows are judged, such as a merge-tree worktree in a `workflow_run` job whose workspace is the base checkout. |
+
+`workflow-stems` and `case-insensitive` take only `'true'` or `'false'`; any
+other value is a refusal, not a default.
 
 ## What it checks
 
 - The workflow-name set is derived at `HEAD` from the tracked files under
-  `.github/workflows`: the top-level `name:` of each one, never its filename
-  and never a job's or step's `name:`.
-- Only the outgoing range `origin/<default branch>..HEAD` is examined, and the
-  green line says so. Merged history is never re-judged.
+  `.github/workflows`, whatever bytes their paths hold: the top-level `name:`
+  of each one, its filename stem only with `workflow-stems`, and never a job's
+  or step's `name:`.
+- Only the outgoing range is examined, `origin/<default branch>..HEAD` or
+  `<push-before>..HEAD`, and both verdict lines name it. Merged history is
+  never re-judged.
 - A commit whose subject is `type(scope): summary`, with a scope that equals a
-  workflow name exactly, fails unless its type is `ci`. A `!` after the type or
-  the scope is read.
-- A subject that does not parse (a merge commit, a non-conforming subject) is
-  counted and listed, never failed.
+  workflow name exactly (case-folded with `case-insensitive`), fails unless its
+  type is `ci`. A `!` after the type or the scope is read.
+- A subject that does not parse (a merge commit, a non-conforming subject, a
+  type that is not lowercase without `case-insensitive`) is counted and
+  listed, never failed.
 - A workflow `name:` the reader cannot read (quoted, anchored, a block scalar,
-  with a trailing comment, continued onto the next line, or missing) is a
-  refusal naming the file: an incomplete set would be a green over a gate that
-  was never checked.
+  with a trailing comment, only a comment, continued onto the next line, or
+  missing) is a refusal naming the file: an incomplete set would be a green
+  over a gate that was never checked.
 
 ## Development and community
 

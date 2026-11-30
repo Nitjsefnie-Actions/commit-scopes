@@ -71,6 +71,19 @@ def _fixture(tmp, *, head_subject, base_files=None):
     return repo, origin
 
 
+def _plumbed_commit(repo, subject, workflows):
+    """Commit workflows at byte paths no filesystem need hold, through git's object store alone."""
+    def run(*arguments, data=b''):
+        return subprocess.run(['git', '-C', str(repo), *arguments], input=data,
+                              check=True, capture_output=True).stdout.rstrip(b'\n')
+    tree = run('mktree', '-z', data=run('ls-tree', '-z', 'HEAD:.github/workflows') + b''.join(
+        b'100644 blob %s\t%s.yml\0' % (run('hash-object', '-w', '--stdin', data=t.encode()), path)
+        for path, t in workflows.items()))
+    for child in (b'workflows', b'.github'):  # the head tree holds only .github/workflows
+        tree = run('mktree', '-z', data=b'040000 tree %s\t%s\0' % (tree, child))
+    run('update-ref', 'HEAD', run('commit-tree', tree, '-p', 'HEAD', '-m', subject))
+
+
 def _run_gate(tmp, repo, *extra):
     del tmp
     return subprocess.run(
@@ -87,6 +100,15 @@ def test_names_derived_from_this_repository(tmp):
         'claim', 'scorecard', 'secrets', 'audit', 'lint',
         'test-ratchet comment', 'ratchet push', 'comment share', 'size baseline',
         'release dispatch', 'pin test screen'}
+
+
+def test_every_workflow_path_contributes_its_name(tmp):
+    repo, _ = _fixture(tmp, head_subject='ci: clean')
+    names = {b'\xc3\xbcber': 'uber', b'a\rb': 'cr', b'a\nb': 'lf', b'a\r\nb': 'crlf', b'\xff': 'ff'}
+    _plumbed_commit(repo, 'fix(cr): x', {p: f'name: {n}\non: push\n' for p, n in names.items()})
+    assert _load().workflow_name_set(repo) == {'actionlint', *names.values()}
+    done = _run_gate(tmp, repo)
+    assert done.returncode == 1 and 'scope `cr` is the name' in done.stdout, done.stderr
 
 
 def test_violation_red_for_workflow_scope_with_non_ci_type(tmp):
@@ -157,30 +179,6 @@ def test_only_outgoing_range_is_judged(tmp):
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert 'No commit pairs a workflow-name scope' in done.stdout
     assert 'Examined 1 commit subject in origin/main..HEAD' in done.stdout
-
-
-def test_quoted_name_refused(tmp):
-    del tmp
-    module = _load()
-    try:
-        module.workflow_name(
-            'w.yml', 'name: "tests"\njobs:\n  suites:\n    steps: []\n')
-    except module.GateError as refusal:
-        assert 'not a plain scalar' in str(refusal)
-    else:
-        raise AssertionError('a quoted `name:` must refuse, not parse')
-
-
-def test_missing_name_refused(tmp):
-    del tmp
-    module = _load()
-    text = 'on: push\njobs:\n  suites:\n    steps: []\n'
-    try:
-        module.workflow_name('w.yml', text)
-    except module.GateError as refusal:
-        assert 'no top-level `name:`' in str(refusal)
-    else:
-        raise AssertionError('a workflow with no `name:` must refuse')
 
 
 def test_trailing_comment_refused(tmp):
@@ -310,7 +308,9 @@ def test_name_value_refusals(tmp):
     for text, fragment in (
             ('name: \njobs:\n  suites:\n    steps: []\n', 'carries no value'),
             ('name: >\n  folded\njobs:\n  suites:\n    steps: []\n',
-             'not a plain scalar')):
+             'not a plain scalar'),
+            ('name: "tests"\njobs:\n  suites:\n    steps: []\n', 'not a plain scalar'),
+            ('on: push\njobs:\n  suites:\n    steps: []\n', 'no top-level `name:`')):
         try:
             module.workflow_name('w.yml', text)
         except module.GateError as refusal:

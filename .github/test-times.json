@@ -67,7 +67,8 @@
       "tests/test_commit_scopes.py": [
         29.97,
         19.55,
-        59.75
+        59.75,
+        82.98
       ],
       "tests/test_conftest.py": [
         11.83,

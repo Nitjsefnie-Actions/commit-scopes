@@ -27,8 +27,7 @@ def test_workflow_audit_includes_composite_metadata(tmp):
     assert workflow['permissions'] == {'contents': 'read'}
     assert workflow['on']['push'] == {'branches': ['main']}
     steps = workflow['jobs']['actionlint']['steps']
-    # The ported checks follow setup-python directly, on the interpreter it
-    # put on PATH; a stale, mis-scoped head never pays for the installs.
+    # The ported checks run right after setup-python so a bad head fails before the installs.
     setup = next(index for index, step in enumerate(steps)
                  if step.get('uses', '').startswith('actions/setup-python@'))
     checks = ['Check no tracked file carries a merge-conflict marker',
@@ -53,9 +52,7 @@ def test_workflow_audit_includes_composite_metadata(tmp):
     assert 'zizmor --no-progress action.yml .github/workflows/' in _run_of('zizmor')
 
 
-# The actionlint step derives its lint input from action.yml, never a
-# hand-kept copy: the step's own generation code is executed against the
-# real action.yml and the wrapper it writes is pinned here.
+# Runs the step's own generator against the real action.yml and pins the wrapper it writes.
 def test_the_generated_wrapper_mirrors_the_composite_action(tmp):
     step = _named_run(_workflow('actionlint.yml')['jobs']['actionlint']['steps'],
                       'actionlint')

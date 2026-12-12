@@ -19,16 +19,12 @@ updates:
       # .github/workflows/codeql.yml and must stay on one revision (`analyze`
       # fails when its revision differs from `init`'s), so a bump that
       # arrives as one pull request per `uses:` line can never go green.
-      # SARIF upload sits in .github/workflows/scorecard.yml, a separate
-      # workflow, and rides along without sharing that requirement.
       github-actions:
         patterns:
           - "*"
-      # A group without `applies-to` covers version updates only. Security
-      # updates are disabled here (`gh api repos/{owner}/{repo}/
-      # automated-security-fixes` says so); once enabled, without this
-      # group a security bump would arrive outside the version group — one
-      # pull request per `uses:` line, leaving `init` and `analyze` on
+      # A group without `applies-to` covers version updates only; without
+      # this one, an enabled security update would arrive as one pull request
+      # per `uses:` line, leaving `init` and `analyze` on
       # different revisions inside .github/workflows/codeql.yml.
       github-actions-security:
         applies-to: security-updates

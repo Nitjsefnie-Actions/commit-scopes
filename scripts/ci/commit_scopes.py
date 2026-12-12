@@ -1,63 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse a commit subject whose scope names a workflow but whose type is not ci.
-
-CONTRIBUTING.md's scope rule allows a workflow's `name:` as a scope only with
-type `ci`, and states the distinction: `ci(claim)` changes the workflow, while
-`fix(claim)` would claim to fix the script — and this repository has no script
-with a workflow's name, so the rule reaches every workflow-name scope. Prose
-that no gate reads is a convention, not a rule, so this check reads the same
-rule the prose states.
-
-The workflow-name set is DERIVED at HEAD from the tracked files under
-.github/workflows, not kept in a list here. A remembered list is only as
-current as the last time somebody remembered to add to it, and a workflow
-renamed out of the list would take its scope out of the rule in silence. The
-value that joins the set is the top-level `name:` in the YAML — the thing
-CONTRIBUTING tells a contributor to use — and the file's stem beside it only
-when asked: zzz.yml naming itself `scorecard` makes `scorecard` a
-workflow-name scope, and a job- or step-level `name:` is indented and must
-not be collected.
-
-Only the OUTGOING range is examined, origin/<default branch>..HEAD or
-<push-before>..HEAD, and both verdict lines name it. Already-merged history
-is what the check exists to stop repeating,
-not what it re-tries: re-judging a merged commit would red every fetch of
-main forever over commits nobody can amend.
-
-WHAT IT CANNOT SEE, and says so rather than guessing:
-
-  - A subject that does not parse — a merge commit, a non-conforming
-    subject, anything without a type (lowercase unless case-insensitive), a
-    scope in parens and a colon. It is not a failure: it is counted and listed on stdout, so a
-    green is never silent about what it skipped. Parsing it anyway would put
-    a guessed scope under a gate it never agreed to.
-  - A `name:` line this reader cannot read — quoted, anchored, a block
-    scalar, a trailing comment, only a comment, continued onto the next
-    line, or missing entirely. Each is a refusal naming the file: an incomplete set is a
-    green over a gate that was never checked, which is the same quiet
-    narrowing a remembered list would drift into.
-  - The type table's other half. A type outside CONTRIBUTING's convention is
-    a defect under any scope, so no type is enumerated here: every type but
-    `ci` violates when the scope names a workflow, and the scope rule is
-    what fires.
-  - A scope spelled unlike every derived `name:`: the repository name
-    `commit-scopes` names no workflow and stays outside the rule, since a scope
-    is compared exactly (case-folded when case-insensitive), inner spaces
-    included.
-
-Runs on the standard library alone, and reads each blob by the object id
-HEAD's tree lists for it: in CI the working tree and HEAD are the same
-commit, and at review time the tree somebody is editing is not the tree any
-gate has agreed to judge.
-
-    scripts/ci/commit_scopes.py [--root DIR]
-
---root points the check at a repository other than the one above scripts/ci/,
-which is how the suite rehearses it against real fixtures. The calling step
-passes the other inputs as COMMIT_SCOPES_WORKFLOW_STEMS and
-COMMIT_SCOPES_CASE_INSENSITIVE (`true` or `false`, unset is `false`) and
-COMMIT_SCOPES_PUSH_BEFORE (a commit id, unset or empty for the default range).
-"""
+"""Refuse a commit subject whose scope names a workflow but whose type is not ci."""
 
 import os
 import re
@@ -65,21 +7,21 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The default branch a pull request's head is compared against, which the calling step names.
+# Named by the calling step.
 BASE_BRANCH = os.environ.get("COMMIT_SCOPES_DEFAULT_BRANCH") or "main"
 
 WORKFLOW_DIR = ".github/workflows"
 
-# A commit id as a push event's `before` spells it: lowercase hex, SHA-1 or SHA-256.
+# A push event's `before`: lowercase hex, SHA-1 or SHA-256.
 COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 class GateError(Exception):
-    """This run could not establish the answer, and says so instead."""
+    """The run could not establish its answer."""
 
 
 def switch(name):
-    """The on/off input `name`; any value but `true` or `false` refuses, not defaults."""
+    # Any value but `true` or `false` refuses rather than defaulting.
     value = os.environ.get(name, "false")
     if value not in ("true", "false"):
         raise GateError(f"{name} is {value!r}, and it takes only 'true' or 'false'")
@@ -87,12 +29,8 @@ def switch(name):
 
 
 def git(root, *arguments, what, text=True):
-    """Run one git command in `root` and return its stdout, as bytes unless `text`.
-
-    Every call goes through here because a guard that reads its own error as a
-    clean tree is the false green this exists to prevent: a non-zero status is
-    a refusal naming what was being attempted, never an empty answer.
-    """
+    # A non-zero status refuses, naming `what`: an error read as a clean tree
+    # would be a false green.
     command = ("git", "-C", str(root)) + arguments
     done = subprocess.run(command, capture_output=True, text=text)
     if done.returncode != 0:
@@ -103,26 +41,19 @@ def git(root, *arguments, what, text=True):
     return done.stdout
 
 
-# --- reading the workflow names ---------------------------------------------
-#
-# The subset of YAML these workflows use for the one key this check reads: a
-# plain block mapping entry at column 0. Every other shape is refused rather
-# than guessed at, because a guessed name is either a scope the rule should
-# have caught or a refusal nobody asked for — and only the first of those is
-# silent.
+# Reads only a plain block mapping entry at column 0; every other shape
+# refuses rather than guesses, because a wrongly guessed name can silently
+# miss a scope the rule should catch.
 
 MAPPING = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_.-]*):(?:[ \t]+(?P<value>.*))?$")
 
-# The first characters that say a scalar is NOT plain: a quoted, anchored,
-# aliased, tagged, block or flow value. A plain scalar starts with none of
-# them, and reading one as if it were plain is how `name: "tests"` would
-# enter the set carrying its quotes.
+# First characters of a non-plain scalar (quoted, anchored, aliased, tagged,
+# block or flow); `name: "tests"` would otherwise enter the set with its quotes.
 NOT_PLAIN = re.compile(r"""["'|>&*![\]{}]""")
 
-# In a plain scalar a space before `#` starts a comment, so the value would
-# end there — a fact this reader refuses to model rather than half-models by
-# stripping, because a stripped comment and a name containing a space-hash
-# are indistinguishable at this line's granularity.
+# A space before `#` starts a comment in a plain scalar; refused rather than
+# stripped, since a comment and a name containing a space-hash cannot be told
+# apart at this granularity.
 TRAILING_COMMENT = re.compile(r"\s#")
 
 
@@ -131,17 +62,15 @@ def indent_of(line):
 
 
 def skippable(line):
-    """A blank line or a whole-line comment, which carries no node."""
     stripped = line.strip()
     return not stripped or stripped.startswith("#")
 
 
 def tracked_files(root):
-    """{path: object id} for HEAD's tree, each path exactly as git stores it.
-
-    Bytes split on NUL: a newline-split listing C-quotes a non-ASCII or
-    control byte, and text mode turns a CR in a name into LF.
-    """
+    # Split as bytes on NUL: a newline-split listing C-quotes non-ASCII and
+    # control bytes, and text mode turns a CR in a name into LF. Blobs are read
+    # by the object id HEAD's tree lists, never the working tree, which at
+    # review time is not what any gate agreed to judge.
     files = {}
     for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD",
                      what="list the tracked tree", text=False).split(b"\0"):
@@ -166,12 +95,8 @@ def refuse_name(workflow, reason):
 
 
 def top_level_keys(lines, key):
-    """[(line index, match)] for column-0 block entries whose key is `key`.
-
-    One `MAPPING.match` per line, narrowed once: calling the match twice —
-    once as a guard, once for its groups — reads to the type checker as two
-    unrelated optionals.
-    """
+    # One `MAPPING.match` per line, narrowed once: matching twice reads to
+    # the type checker as two unrelated optionals.
     found = []
     for index, line in enumerate(lines):
         if skippable(line) or indent_of(line) != 0:
@@ -183,13 +108,8 @@ def top_level_keys(lines, key):
 
 
 def workflow_name(workflow, text):
-    """The single top-level `name:` value of one workflow.
-
-    Only column 0 is read: a job's or a step's `name:` is indented and is
-    not a workflow name, and collecting it would put e.g. `check` from a
-    job's display name under the ci-type rule where CONTRIBUTING never put
-    it.
-    """
+    # Only column 0: an indented job or step `name:` is not a workflow name
+    # and CONTRIBUTING never put it under the ci-type rule.
     lines = text.splitlines()
     matches = top_level_keys(lines, "name")
     tops = [index for index, match in matches]
@@ -236,7 +156,6 @@ def workflow_name(workflow, text):
 
 
 def workflow_name_set(root, stems=False):
-    """Every workflow name, and with `stems` every file stem, from HEAD's workflows alone."""
     files = tracked_files(root)
     if not files:
         raise GateError("HEAD tracks no files, so there are no workflows to read")
@@ -254,21 +173,12 @@ def workflow_name_set(root, stems=False):
     return names
 
 
-# --- the subjects -----------------------------------------------------------
-
-
 def fetch_base(root):
-    """Bring main in as it is NOW, not as the checkout left it.
-
-    actions/checkout fetches one commit of one ref by default, so a main that
-    moved after that run left nothing here to compare against. Anonymous on
-    purpose: every checkout in this repository sets persist-credentials:
-    false and the repository is public.
-
-    --unshallow deepens the ref actually being compared. Without it the
-    grafted boundary hides the head's own ancestry, and a range against a
-    base git cannot see into reports commits the head already carries.
-    """
+    # actions/checkout fetches one commit of one ref, so a main that moved
+    # since is missing. Anonymous: checkouts set persist-credentials: false
+    # and the repository is public. --unshallow because the grafted boundary
+    # hides the head's ancestry, and a range against a base git cannot see
+    # into reports commits the head already carries.
     arguments = ["fetch", "--no-tags", "--quiet"]
     if git(root, "rev-parse", "--is-shallow-repository",
            what="ask whether the checkout is shallow").strip() == "true":
@@ -277,13 +187,8 @@ def fetch_base(root):
     git(root, *arguments, what=f"fetch origin/{BASE_BRANCH}")
 
 
-# A Conventional-Commits-shaped subject: a lowercase type (either case for
-# ANY_CASE_SUBJECT), an optional breaking marker after the type and/or after
-# the scope's closing paren, a scope in parens as pr_commits.py reads it (no
-# edge whitespace), and the colon CONTRIBUTING requires. A type outside
-# CONTRIBUTING's convention is not this regex's problem — the rule below flags
-# any non-ci type on a workflow-name scope, and a bad type is a defect under
-# any scope.
+# The scope has no edge whitespace, as pr_commits.py reads it. The type is
+# not validated here: any non-ci type on a workflow-name scope is flagged.
 SUBJECT_AFTER_TYPE = (r"!?\((?P<scope>[^()\s](?:[^()]*[^()\s])?)\)!?:"
                       r"\s?(?P<summary>\S.*)?$")
 SUBJECT = re.compile(r"^(?P<type>[a-z]+)" + SUBJECT_AFTER_TYPE)
@@ -291,7 +196,6 @@ ANY_CASE_SUBJECT = re.compile(r"^(?P<type>[A-Za-z]+)" + SUBJECT_AFTER_TYPE)
 
 
 def pushed_base(root, before):
-    """`before`, once HEAD is shown to descend from it; otherwise a refusal naming why."""
     ancestry = subprocess.run(
         ("git", "-C", str(root), "merge-base", "--is-ancestor", before, "HEAD"),
         capture_output=True, text=True)
@@ -307,7 +211,6 @@ def pushed_base(root, before):
 
 
 def outgoing_commits(root, base):
-    """[(sha, subject)] for exactly the commits in base..HEAD."""
     listing = git(root, "log", "--format=%H%x09%s", f"{base}..HEAD",
                   what="list the outgoing commits")
     commits = []
@@ -329,15 +232,16 @@ def check(root):
             "push), so which commits the push adds cannot be established")
     if before and not COMMIT_ID.fullmatch(before):
         raise GateError(f"COMMIT_SCOPES_PUSH_BEFORE {before!r} is not a 40- or 64-hex commit id")
-    # Resolved for its refusal, not its value: a checkout with no commit must
-    # fail here, before anything compares it.
+    # Resolved for its refusal, not its value.
     git(root, "rev-parse", "--verify", "HEAD^{commit}",
         what="resolve the checked-out head")
-    # Fetched for either range: --unshallow is what brings a push's `before` in.
+    # Fetched for either range: --unshallow brings a push's `before` in.
     fetch_base(root)
     base = pushed_base(root, before) if before else git(
         root, "rev-parse", "--verify", f"refs/remotes/origin/{BASE_BRANCH}^{{commit}}",
         what=f"resolve origin/{BASE_BRANCH}").strip()
+    # Only the outgoing range: re-judging merged history would red every
+    # fetch of main over commits nobody can amend.
     judged = f"{before or 'origin/' + BASE_BRANCH}..HEAD"
     names = {fold(name) for name in workflow_name_set(root, stems)}
     commits = outgoing_commits(root, base)
@@ -348,18 +252,14 @@ def check(root):
     for sha, subject in commits:
         match = subject_shape.match(subject)
         if match is None:
-            # Not a failure — a merge commit or a non-conforming subject has
-            # no scope to read, and inventing one would gate a contributor on
-            # a parse they never wrote. Counted and listed, so a green never
-            # rides silently over what it skipped.
+            # Not a failure, since inventing a scope would gate a parse the
+            # contributor never wrote; listed so a green is not silent about it.
             unexamined.append((sha, subject))
             continue
         examined += 1
         scope, commit_type = match["scope"], match["type"]
-        # CONTRIBUTING: a workflow's `name:` is a scope only with the `ci`
-        # type. This repository has no script sharing a workflow's name, so
-        # unlike claim's own check there is no exempt scope: the rule reaches
-        # every scope a derived name equals.
+        # No exempt scope, unlike claim's check: no script here shares a
+        # workflow's name.
         if fold(scope) in names and fold(commit_type) != "ci":
             violations.append((sha, subject, scope, commit_type))
 
@@ -380,11 +280,7 @@ def check(root):
     plural = "s" if examined != 1 else ""
     print(f"Examined {examined} commit subject{plural} in {judged}; "
           f"{len(unexamined)} not examined.")
-    # The green line states its own reach. Only the outgoing range is judged:
-    # already-merged history is never re-judged, and a subject without a
-    # readable scope is listed rather than failed. A green line that claimed
-    # more than this would be the same over-claim as a report over its
-    # evidence.
+    # The green line states its own reach, so it claims no more than was checked.
     print("  Only the OUTGOING range is examined: history below it is never")
     print("  re-judged, and a subject that does not parse (a merge commit, a")
     print("  non-conforming subject) is listed below and is never a failure:")
@@ -413,10 +309,8 @@ def main(argv):
         print(f"commit scopes: {refusal}", file=sys.stderr)
         return 1
     except OSError as failure:
-        # git could not be run at all — absent from the runner image, or an
-        # argument list past what the kernel will exec. Named rather than
-        # traced: the exit status is the same either way, and a refusal is
-        # what this run owes the reader.
+        # git absent from the runner image, or an argument list past what the
+        # kernel will exec.
         print(f"commit scopes: cannot run git: {failure}", file=sys.stderr)
         return 1
 

@@ -1,9 +1,4 @@
-"""The commit-scope gate: scripts/ci/commit_scopes.py.
-
-Fixtures are real git repositories with a local bare origin, the outgoing-range comparison runs
-against a filesystem remote, never the network, and never against this
-repository or any of its worktrees.
-"""
+"""The commit-scope gate, scripts/ci/commit_scopes.py, against fixture repositories with a local bare origin."""
 import contextlib
 import importlib.util
 import io
@@ -50,7 +45,6 @@ def _commit(repo, subject, files):
 
 
 def _fixture(tmp, *, head_subject, base_files=None, object_format='sha1'):
-    """origin (bare) + repo; the head commit's subject is the one under test."""
     repo = Path(tmp) / 'repo'
     _git(tmp, 'init', '-b', 'main', f'--object-format={object_format}', str(repo))
     _config(repo)
@@ -225,9 +219,7 @@ def test_subjects_that_do_not_parse_are_listed_not_failed(tmp):
 
 def test_only_outgoing_range_is_judged(tmp):
     repo, _ = _fixture(tmp, head_subject='fix(actionlint): rewritten flag')
-    # Push the violation, then put a clean commit on top: only the outgoing
-    # range is ever judged, so the merged violation is never re-tried over
-    # commits nobody can amend.
+    # A pushed violation is not re-judged once a clean commit sits on top.
     _git(repo, 'push', 'origin', 'main')
     _commit(repo, 'fix(readme): a clean head commit', {'README.md': '# again\n'})
     done = _run_gate(tmp, repo)
@@ -250,8 +242,7 @@ def test_job_level_name_is_not_collected(tmp):
 
 
 def test_no_exemption_for_any_scope(tmp):
-    # commit-scopes has no script sharing a workflow's name, so claim's exemption
-    # clause does not port: the rule reaches every workflow-name scope.
+    # Unlike claim, no script here shares a workflow's name, so no scope is exempt.
     module = _load()
     text = ('name: claim\n'
             'on: push\n'
@@ -304,9 +295,6 @@ def test_the_green_line_states_its_reach(tmp):
     assert 'never a failure' in out
     assert 'listed below' in out
     assert 'No commit pairs a workflow-name scope' in out
-
-
-# --- in-process coverage of the refusal and comparison helpers --------------
 
 
 def test_git_refusal_names_what_was_attempted(tmp):
@@ -400,8 +388,7 @@ def test_main_handlers_and_fetch_arms(tmp):
 def test_fetch_base_deepens_a_shallow_clone(tmp):
     _, origin = _fixture(tmp, head_subject='ci: clean')
     shallow = Path(tmp) / 'shallow'
-    # file:// keeps --depth from being ignored; the fixture is a separate
-    # repository from this one and its worktrees throughout.
+    # file:// keeps --depth from being ignored.
     _git(tmp, 'clone', '--depth', '1', origin.as_uri(), str(shallow))
     _config(shallow)
     module = _load()
@@ -476,7 +463,7 @@ def test_composite_step_judges_the_workspace_it_runs_in(tmp):
         values = {'${{ github.action_path }}': str(ROOT),
                   '${{ github.workspace }}': str(root / 'host'),  # a container job's host path
                   '${{ github.event.repository.default_branch }}': 'main'}
-        for name, spec in metadata['inputs'].items():  # an input not given takes its default
+        for name, spec in metadata['inputs'].items():
             values[f'${{{{ inputs.{name} }}}}'] = inputs.get(name) or values.get(
                 spec['default'], str(spec['default']))
         environment = {**os.environ, 'GITHUB_WORKSPACE': str(workspace)}

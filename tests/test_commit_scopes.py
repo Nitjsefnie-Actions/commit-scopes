@@ -1,4 +1,5 @@
-"""The commit-scope gate, scripts/ci/commit_scopes.py, against fixture repositories with a local bare origin."""
+"""The commit-scope gate, scripts/ci/commit_scopes.py, against fixture repositories with a local
+bare origin."""
 import contextlib
 import importlib.util
 import io

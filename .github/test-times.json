@@ -72,7 +72,8 @@
       ],
       "tests/test_conftest.py": [
         11.83,
-        16.64
+        16.64,
+        8.86
       ],
       "tests/test_workflows.py": [
         0.31

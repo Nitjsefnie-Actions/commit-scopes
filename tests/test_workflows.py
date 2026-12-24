@@ -1,5 +1,4 @@
 """CI audits the action itself and runs the commit-scope check on this repository's own commits."""
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -45,7 +44,7 @@ def test_workflow_audit_includes_composite_metadata(tmp):
 
     actionlint_run = _run_of('actionlint')
     assert ('./actionlint -color .github/workflows/*.yml '
-            '"$RUNNER_TEMP/commit-scopes-action-workflow.yml"') in actionlint_run, (
+            'commit-scopes-action-workflow.yml\n') in actionlint_run, (
         'the audit must read the generated wrapper, not only the workflows')
     assert "python - <<'PYTHON'" in actionlint_run, (
         'the wrapper is generated in the step, never a committed copy')
@@ -61,18 +60,14 @@ def test_the_generated_wrapper_mirrors_the_composite_action(tmp):
     staging.mkdir()
     (staging / 'action.yml').write_text(
         (ROOT / 'action.yml').read_text(encoding='utf-8'), encoding='utf-8')
-    wrapper_dir = Path(tmp) / 'runner-temp'
-    wrapper_dir.mkdir()
-    environment = dict(os.environ)
-    environment['RUNNER_TEMP'] = str(wrapper_dir)
     subprocess.run([sys.executable, '-c', heredoc], cwd=staging,
-                   env=environment, check=True, capture_output=True, text=True)
+                   check=True, capture_output=True, text=True)
     loader = yaml.BaseLoader
     action = yaml.load((staging / 'action.yml').read_text(encoding='utf-8'),
                        Loader=loader)
-    wrapper = yaml.load(
-        (wrapper_dir / 'commit-scopes-action-workflow.yml').read_text(encoding='utf-8'),
-        Loader=loader)
+    wrapper, control = (
+        yaml.load((staging / f'commit-scopes-action-{kind}.yml').read_text(encoding='utf-8'),
+                  Loader=loader) for kind in ('workflow', 'control'))
     inputs = {name: {'description': spec['description'], 'type': 'string'}
               for name, spec in action.get('inputs', {}).items()}
     assert wrapper['on'] == {'workflow_dispatch': {'inputs': inputs}}
@@ -83,6 +78,9 @@ def test_the_generated_wrapper_mirrors_the_composite_action(tmp):
     assert steps[1:] == action['runs']['steps'], (
         'the wrapper carries the composite steps verbatim so actionlint '
         'reads the action, not a retyped copy')
+    assert 'undeclared' not in inputs
+    steps[0]['with'] = {'undeclared': 'x'}
+    assert control == wrapper, 'the control differs only by the undeclared input'
 
 
 def test_the_action_and_its_script_are_shipped(tmp):

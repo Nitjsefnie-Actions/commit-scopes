@@ -26,7 +26,7 @@ def _load():
 def _git(root, *arguments):
     done = subprocess.run(
         ['git', '-C', str(root), *arguments], check=True,
-        capture_output=True, text=True)
+        capture_output=True, encoding='utf-8')
     return done.stdout
 
 
@@ -79,10 +79,15 @@ def _plumbed_commit(repo, subject, workflows):
     run('update-ref', 'HEAD', run('commit-tree', tree, '-p', 'HEAD', '-m', subject))
 
 
-def _run_gate(tmp, repo, *extra, env=None):
+# Starts the script under cp1252, a Windows runner's locale codec before Python 3.15.
+CP1252 = ('-X', 'utf8=0', '-c', "import locale, runpy, sys; locale.getencoding = lambda: 'cp1252'; "
+          "del sys.argv[0]; runpy.run_path(sys.argv[0], run_name='__main__')")
+
+
+def _run_gate(tmp, repo, *extra, env=None, launch=()):
     del tmp
     return subprocess.run(
-        [sys.executable, str(ROOT / 'scripts/ci/commit_scopes.py'),
+        [sys.executable, *launch, str(ROOT / 'scripts/ci/commit_scopes.py'),
          '--root', str(repo), *extra],
         check=False, capture_output=True, text=True, env={**os.environ, **(env or {})})
 
@@ -143,6 +148,7 @@ def test_spaced_workflow_scope_is_judged(tmp):
 def test_switch_inputs_through_the_cli(tmp):
     stems, fold = 'COMMIT_SCOPES_WORKFLOW_STEMS', 'COMMIT_SCOPES_CASE_INSENSITIVE'
     base = {'.github/workflows/pr-gate.yml': 'name: Pr Gate\non: push\n',
+            '.github/workflows/i.yml': 'name: Ísland\non: push\n',
             '.github/workflows/s.yml': 'name: Straße\non: push\n'}
     for index, (subject, env, code, printed) in enumerate((
             ('fix(pr-gate): x', {}, 0, 'Examined 1 commit subject in'),
@@ -151,14 +157,17 @@ def test_switch_inputs_through_the_cli(tmp):
             ('Fix(pr gate): x', {}, 0, '; 1 not examined.'),
             ('Fix(PR GATE): x', {fold: 'true'}, 1, 'scope `PR GATE` is the name'),
             ('CI(pr gate): x', {fold: 'true'}, 0, 'Examined 1 commit subject in'),
-            ('fix(STRASSE): x', {fold: 'true', 'PYTHONUTF8': '1'}, 1, 'scope `STRASSE`'),
+            ('fix(STRASSE): x', {fold: 'true'}, 1, 'scope `STRASSE`'),
+            ('fix(Ísland): x', {}, 1, r'scope `\xcdsland`'),
+            ('docs: credit Ágúst', {}, 0, r'docs: credit \xc1g\xfast'),
             ('fix(PR-GATE): x', {fold: 'true', stems: 'true'}, 1, 'scope `PR-GATE`'),
             ('ci: clean', {stems: 'yes'}, 1, f"{stems} is 'yes'"),
             ('ci: clean', {fold: 'True'}, 1, f"{fold} is 'True'"))):
         root = Path(tmp) / str(index)
         root.mkdir()
         repo, _ = _fixture(root, head_subject=subject, base_files=base)
-        done = _run_gate(root, repo, env=env)
+        # An ASCII stdout encodes none of the non-ASCII subjects.
+        done = _run_gate(root, repo, env={'PYTHONIOENCODING': 'ascii', **env}, launch=CP1252)
         assert done.returncode == code, (subject, env, done.stdout, done.stderr)
         assert printed in done.stdout + done.stderr, (subject, env, done.stdout, done.stderr)
 
@@ -284,30 +293,39 @@ def test_exit_codes_and_argv(tmp):
     assert 'usage' in done.stderr
 
 
-def test_the_green_line_states_its_reach(tmp):
-    repo, _ = _fixture(tmp, head_subject='ci: clean')
-    module = _load()
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        code = module.check(repo)
-    assert code == 0
-    out = buffer.getvalue()
-    assert 'Only the OUTGOING range is examined' in out
-    assert 'never a failure' in out
-    assert 'listed below' in out
-    assert 'No commit pairs a workflow-name scope' in out
+def test_check_states_its_verdict_in_process(tmp):
+    for index, (subject, code, printed) in enumerate((
+            ('ci: clean', 0, (
+                'Only the OUTGOING range is examined', 'never a failure', 'listed below',
+                'No commit pairs a workflow-name scope')),
+            ('fix(actionlint): rewritten flag', 1, (
+                '1 commit in origin/main..HEAD pairs a workflow-name scope',
+                'type `fix` is not `ci`.', 'or take a scope that names what')),
+            ('Fix round 1: honest comments', 0, (
+                'Examined 0 commit subjects in origin/main..HEAD; 1 not examined.',
+                'Fix round 1: honest comments')))):
+        root = Path(tmp) / str(index)
+        root.mkdir()
+        repo, _ = _fixture(root, head_subject=subject)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            assert _load().check(repo) == code, subject
+        for line in printed:
+            assert line in buffer.getvalue(), subject
 
 
 def test_git_refusal_names_what_was_attempted(tmp):
     del tmp
     module = _load()
-    try:
-        module.git(ROOT, 'rev-parse', '--verify', 'definitely-not-a-ref^{commit}',
-                   what='resolve the impossible')
-    except module.GateError as refusal:
-        assert 'cannot resolve the impossible' in str(refusal)
-    else:
-        raise AssertionError('a failing git call must refuse')
+    for arguments, reason in (
+            (('rev-parse', '--verify', 'definitely-not-a-ref^{commit}'), '`git -C '),
+            (('log', '-1', '--format=%xff'), 'it is not UTF-8')):
+        try:
+            module.git(ROOT, *arguments, what='resolve the impossible')
+        except module.GateError as refusal:
+            assert f'cannot resolve the impossible: {reason}' in str(refusal)
+        else:
+            raise AssertionError(f'{arguments} must refuse')
 
 
 def test_name_value_refusals(tmp):
@@ -340,31 +358,6 @@ def test_fetch_base_brings_main_in(tmp):
     base = _git(repo, 'rev-parse', '--verify', 'refs/remotes/origin/main').strip()
     head = _git(repo, 'rev-parse', 'HEAD').strip()
     assert base == head
-
-
-def test_check_reports_violations_in_process(tmp):
-    repo, _ = _fixture(tmp, head_subject='fix(actionlint): rewritten flag')
-    module = _load()
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        code = module.check(repo)
-    assert code == 1
-    out = buffer.getvalue()
-    assert '1 commit in origin/main..HEAD pairs a workflow-name scope' in out
-    assert 'type `fix` is not `ci`.' in out
-    assert 'or take a scope that names what' in out
-
-
-def test_check_lists_unexamined_subjects_in_process(tmp):
-    repo, _ = _fixture(tmp, head_subject='Fix round 1: honest comments')
-    module = _load()
-    buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
-        code = module.check(repo)
-    assert code == 0
-    out = buffer.getvalue()
-    assert 'Examined 0 commit subjects in origin/main..HEAD; 1 not examined.' in out
-    assert 'Fix round 1: honest comments' in out
 
 
 def test_main_handlers_and_fetch_arms(tmp):

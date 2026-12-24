@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Refuse a commit subject whose scope names a workflow but whose type is not ci."""
 
+import io
 import os
 import re
 import subprocess
@@ -28,17 +29,24 @@ def switch(name):
     return value == "true"
 
 
-def git(root, *arguments, what, text=True):
+def git_bytes(root, *arguments, what):
     # A non-zero status refuses, naming `what`: an error read as a clean tree
     # would be a false green.
     command = ("git", "-C", str(root)) + arguments
-    done = subprocess.run(command, capture_output=True, text=text)
+    done = subprocess.run(command, capture_output=True)
     if done.returncode != 0:
-        stderr = done.stderr if text else done.stderr.decode(errors="replace")
-        detail = stderr.strip() or "no output"
+        detail = done.stderr.decode(errors="replace").strip() or "no output"
         raise GateError(
             f"cannot {what}: `{' '.join(command)}` exited {done.returncode}: {detail}")
     return done.stdout
+
+
+def git(root, *arguments, what):
+    # git writes UTF-8, not the locale's codec.
+    try:
+        return git_bytes(root, *arguments, what=what).decode()
+    except UnicodeDecodeError as failure:
+        raise GateError(f"cannot {what}: it is not UTF-8: {failure}") from failure
 
 
 # Reads only a plain block mapping entry at column 0; every other shape
@@ -72,8 +80,8 @@ def tracked_files(root):
     # by the object id HEAD's tree lists, never the working tree, which at
     # review time is not what any gate agreed to judge.
     files = {}
-    for entry in git(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD",
-                     what="list the tracked tree", text=False).split(b"\0"):
+    for entry in git_bytes(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD",
+                           what="list the tracked tree").split(b"\0"):
         if entry:
             meta, _, path = entry.partition(b"\t")
             files[path.decode("utf-8", "surrogateescape")] = meta.split(b" ")[2].decode()
@@ -198,15 +206,16 @@ ANY_CASE_SUBJECT = re.compile(r"^(?P<type>[A-Za-z]+)" + SUBJECT_AFTER_TYPE)
 def pushed_base(root, before):
     ancestry = subprocess.run(
         ("git", "-C", str(root), "merge-base", "--is-ancestor", before, "HEAD"),
-        capture_output=True, text=True)
+        capture_output=True)
     if ancestry.returncode == 1:
         raise GateError(
             f"COMMIT_SCOPES_PUSH_BEFORE {before} is not an ancestor of HEAD (a "
             f"force push?), so which commits the push adds cannot be established")
     if ancestry.returncode != 0:
+        detail = ancestry.stderr.decode(errors="replace").strip() or "no output"
         raise GateError(
             f"cannot establish whether {before} is an ancestor of HEAD: git exited "
-            f"{ancestry.returncode}: {ancestry.stderr.strip() or 'no output'}")
+            f"{ancestry.returncode}: {detail}")
     return before
 
 
@@ -316,4 +325,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    # Escape what stdout's codec lacks.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main(sys.argv))

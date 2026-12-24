@@ -51,9 +51,9 @@ other value is a refusal, not a default.
   type that is not lowercase without `case-insensitive`) is counted and
   listed, never failed.
 - A workflow `name:` the reader cannot read (quoted, anchored, a block scalar,
-  with a trailing comment, only a comment, continued onto the next line, or
-  missing) is a refusal naming the file: an incomplete set would be a green
-  over a gate that was never checked.
+  with a trailing comment, only a comment, continued onto the next line,
+  missing, or in a file that is not UTF-8) is a refusal naming the file: an
+  incomplete set would be a green over a gate that was never checked.
 
 ## Development and community
 

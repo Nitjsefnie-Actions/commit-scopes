@@ -46,6 +46,8 @@ def test_workflow_audit_includes_composite_metadata(tmp):
     assert ('./actionlint -color .github/workflows/*.yml '
             'commit-scopes-action-workflow.yml\n') in actionlint_run, (
         'the audit must read the generated wrapper, not only the workflows')
+    control = actionlint_run.split('control=$(./actionlint commit-scopes-action-control.yml', 1)[1]
+    assert '\'input "undeclared" is not defined in action\'' in control and 'exit 1' in control
     assert "python - <<'PYTHON'" in actionlint_run, (
         'the wrapper is generated in the step, never a committed copy')
     assert 'zizmor --no-progress action.yml .github/workflows/' in _run_of('zizmor')

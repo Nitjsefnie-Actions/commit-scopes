@@ -79,6 +79,10 @@ changes, plant a representative defect in the actual runtime/action file,
 prove the control catches it, restore the correct code, and rerun the suite.
 Enumerate the workflow `name:` shapes the reader refuses before changing it.
 
+The coverage report uses the `ubuntu-latest / Python 3.15` cell. This label
+also keys the run times in `.github/test-times.json`. Renaming it to
+`ubuntu-latest-py3.15` would leave the recorded timings under the old key.
+
 ## Security boundaries
 
 The action executes only code under its immutable `github.action_path`.

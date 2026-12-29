@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "cells": {
-    "macos-latest / Python 3.14": {
+    "macos-latest-py3.14": {
       "tests/test_commit_scopes.py": [
         12.8,
         5.56,
@@ -28,7 +28,7 @@
         0.22
       ]
     },
-    "macos-latest / Python 3.15": {
+    "macos-latest-py3.15": {
       "tests/test_commit_scopes.py": [
         6.18,
         11.87,
@@ -50,7 +50,7 @@
         0.16
       ]
     },
-    "ubuntu-latest / Python 3.14": {
+    "ubuntu-latest-py3.14": {
       "tests/test_commit_scopes.py": [
         3.72,
         4.85,
@@ -71,7 +71,7 @@
         0.21
       ]
     },
-    "ubuntu-latest / Python 3.15": {
+    "ubuntu-latest-py3.15": {
       "tests/test_commit_scopes.py": [
         4.55,
         3.01,
@@ -93,7 +93,7 @@
         0.18
       ]
     },
-    "windows-latest / Python 3.14": {
+    "windows-latest-py3.14": {
       "tests/test_commit_scopes.py": [
         29.97,
         19.55,
@@ -115,7 +115,7 @@
         0.48
       ]
     },
-    "windows-latest / Python 3.15": {
+    "windows-latest-py3.15": {
       "tests/test_commit_scopes.py": [
         18.32,
         24.88,

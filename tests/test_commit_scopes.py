@@ -114,21 +114,13 @@ def test_every_workflow_path_contributes_its_name(tmp):
     assert done.returncode == 1 and 'scope `cr` is the name' in done.stdout, done.stderr
 
 
-def test_violation_red_for_workflow_scope_with_non_ci_type(tmp):
-    repo, _ = _fixture(tmp, head_subject='fix(actionlint): rewritten flag')
-    done = _run_gate(tmp, repo)
-    assert done.returncode == 1, (done.stdout, done.stderr)
-    assert 'a workflow-name scope with a type other than `ci`' in done.stdout
-    assert 'fix(actionlint)' in done.stdout
-    assert ('scope `actionlint` is the name of a workflow under '
-            '.github/workflows/') in done.stdout
-
-
 def test_spaced_workflow_scope_is_judged(tmp):
     base = {'.github/workflows/pr-gate.yml':
             'name: pr gate\non: push\njobs:\n  gate:\n'
-            '    steps:\n      - run: cat README.md\n'}
+            '    steps:\n      - run: cat README.md\n',
+            '.github/workflows/claim.yml': 'name: claim\non: push\n'}
     for index, (subject, code, printed) in enumerate((
+            ('fix(claim): x', 1, 'scope `claim` is the name'),  # exempt in claim's own check
             ('fix(pr gate): x', 1, 'scope `pr gate` is the name of a workflow'),
             ('ci(pr gate): x', 0, 'Examined 1 commit subject in'),
             ('fix(pr gate ): x', 0, '; 1 not examined.'))):
@@ -213,15 +205,6 @@ def test_scope_read_by_the_gates_own_rule(tmp):
         assert (match and match['scope']) == scope, subject
 
 
-def test_subjects_that_do_not_parse_are_listed_not_failed(tmp):
-    repo, _ = _fixture(tmp, head_subject='Fix round 1: honest comments')
-    done = _run_gate(tmp, repo)
-    assert done.returncode == 0, (done.stdout, done.stderr)
-    assert 'not examined' in done.stdout
-    sha = _git(repo, 'rev-parse', '--short=7', 'HEAD')
-    assert sha.strip() in done.stdout
-
-
 def test_only_outgoing_range_is_judged(tmp):
     repo, _ = _fixture(tmp, head_subject='fix(actionlint): rewritten flag')
     # A pushed violation is not re-judged once a clean commit sits on top.
@@ -244,20 +227,6 @@ def test_job_level_name_is_not_collected(tmp):
             '    steps:\n'
             '      - run: python run_tests.py\n')
     assert module.workflow_name('w.yml', text) == 'pr gate'
-
-
-def test_no_exemption_for_any_scope(tmp):
-    # Unlike claim, no script here shares a workflow's name, so no scope is exempt.
-    module = _load()
-    text = 'name: claim\non: push\njobs:\n  claim:\n    steps:\n      - run: cat README.md\n'
-    assert module.workflow_name('w.yml', text) == 'claim'
-    repo, _ = _fixture(
-        tmp,
-        head_subject='fix(claim): not the workflow, so the rule fires',
-        base_files={'.github/workflows/claim.yml': text})
-    done = _run_gate(tmp, repo)
-    assert done.returncode == 1, (done.stdout, done.stderr)
-    assert 'fix(claim)' in done.stdout
 
 
 def test_conventional_subjects_parse_including_breaking_markers(tmp):
@@ -287,6 +256,7 @@ def test_check_states_its_verdict_in_process(tmp):
                 'No commit pairs a workflow-name scope')),
             ('fix(actionlint): rewritten flag', 1, (
                 '1 commit in origin/main..HEAD pairs a workflow-name scope',
+                'scope `actionlint` is the name of a workflow under .github/workflows/',
                 'type `fix` is not `ci`.', 'or take a scope that names what')),
             ('Fix round 1: honest comments', 0, (
                 'Examined 0 commit subjects in origin/main..HEAD; 1 not examined.',
@@ -299,6 +269,8 @@ def test_check_states_its_verdict_in_process(tmp):
             assert _load().check(repo) == code, subject
         for line in printed:
             assert line in buffer.getvalue(), subject
+        listed = f"{_git(repo, 'rev-parse', 'HEAD').strip()} {subject}"
+        assert listed in buffer.getvalue(), subject
 
 
 def test_git_refusal_names_what_was_attempted(tmp):
@@ -393,12 +365,9 @@ def test_the_calling_step_names_the_default_branch(monkeypatch):
     assert _load().BASE_BRANCH == 'master'
 
 
-def _action_bash(*, windows=None, environment=None):
-    environment = os.environ if environment is None else environment
-    windows = os.name == 'nt' if windows is None else windows
-    path = environment.get('PATH', '')
-    if not windows:
-        bash = shutil.which('bash', path=path)
+def _action_bash():
+    if os.name != 'nt':
+        bash = shutil.which('bash')
         if bash is None:
             raise RuntimeError('Bash was not found on PATH for action tests')
         return bash
@@ -406,7 +375,7 @@ def _action_bash(*, windows=None, environment=None):
     # Actions uses Git for Windows for `shell: bash`. A plain Windows PATH
     # lookup can instead select System32's WSL shim, which is a different shell.
     roots = []
-    git = shutil.which('git.exe', path=path)
+    git = shutil.which('git.exe')
     if git is not None:
         directory = Path(git).resolve().parent
         if directory.name.casefold() in ('cmd', 'bin'):
@@ -415,10 +384,10 @@ def _action_bash(*, windows=None, environment=None):
                 root = root.parent
             roots.append(root)
     for key in ('ProgramFiles', 'ProgramW6432', 'ProgramFiles(x86)'):
-        if environment.get(key):
-            roots.append(Path(environment[key]) / 'Git')
-    if environment.get('LOCALAPPDATA'):
-        roots.append(Path(environment['LOCALAPPDATA']) / 'Programs' / 'Git')
+        if os.environ.get(key):
+            roots.append(Path(os.environ[key]) / 'Git')
+    if os.environ.get('LOCALAPPDATA'):
+        roots.append(Path(os.environ['LOCALAPPDATA']) / 'Programs' / 'Git')
     for root in roots:
         for relative in ('bin/bash.exe', 'usr/bin/bash.exe'):
             bash = root / relative

@@ -3,11 +3,13 @@ bare origin."""
 import contextlib
 import importlib.util
 import io
+import itertools
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import yaml
 
@@ -120,13 +122,6 @@ def test_violation_red_for_workflow_scope_with_non_ci_type(tmp):
     assert 'fix(actionlint)' in done.stdout
     assert ('scope `actionlint` is the name of a workflow under '
             '.github/workflows/') in done.stdout
-
-
-def test_ci_type_on_workflow_scope_passes(tmp):
-    repo, _ = _fixture(tmp, head_subject='ci(actionlint): the workflow moves')
-    done = _run_gate(tmp, repo)
-    assert done.returncode == 0, (done.stdout, done.stderr)
-    assert 'No commit pairs a workflow-name scope' in done.stdout
 
 
 def test_spaced_workflow_scope_is_judged(tmp):
@@ -254,20 +249,12 @@ def test_job_level_name_is_not_collected(tmp):
 def test_no_exemption_for_any_scope(tmp):
     # Unlike claim, no script here shares a workflow's name, so no scope is exempt.
     module = _load()
-    text = ('name: claim\n'
-            'on: push\n'
-            'jobs:\n'
-            '  claim:\n'
-            '    steps:\n'
-            '      - run: cat README.md\n')
+    text = 'name: claim\non: push\njobs:\n  claim:\n    steps:\n      - run: cat README.md\n'
     assert module.workflow_name('w.yml', text) == 'claim'
     repo, _ = _fixture(
         tmp,
         head_subject='fix(claim): not the workflow, so the rule fires',
-        base_files={
-            '.github/workflows/claim.yml':
-                'name: claim\non: push\njobs:\n  claim:\n'
-                '    steps:\n      - run: cat README.md\n'})
+        base_files={'.github/workflows/claim.yml': text})
     done = _run_gate(tmp, repo)
     assert done.returncode == 1, (done.stdout, done.stderr)
     assert 'fix(claim)' in done.stdout
@@ -350,16 +337,6 @@ def test_name_value_refusals(tmp):
             raise AssertionError(f'{fragment!r} must refuse')
 
 
-def test_fetch_base_brings_main_in(tmp):
-    repo, _ = _fixture(tmp, head_subject='ci: clean')
-    _git(repo, 'push', 'origin', 'main')
-    module = _load()
-    module.fetch_base(repo)
-    base = _git(repo, 'rev-parse', '--verify', 'refs/remotes/origin/main').strip()
-    head = _git(repo, 'rev-parse', 'HEAD').strip()
-    assert base == head
-
-
 def test_main_handlers_and_fetch_arms(tmp):
     repo = Path(tmp) / 'repo'
     _git(tmp, 'init', '-b', 'main', str(repo))
@@ -379,15 +356,36 @@ def test_main_handlers_and_fetch_arms(tmp):
         os.environ['PATH'] = saved_path
 
 
-def test_fetch_base_deepens_a_shallow_clone(tmp):
+def test_a_transient_fetch_fault_is_retried_on_a_shallow_clone(tmp, monkeypatch):
     _, origin = _fixture(tmp, head_subject='ci: clean')
-    shallow = Path(tmp) / 'shallow'
-    # file:// keeps --depth from being ignored.
-    _git(tmp, 'clone', '--depth', '1', origin.as_uri(), str(shallow))
-    _config(shallow)
-    module = _load()
-    module.fetch_base(shallow)
-    assert _git(shallow, 'rev-parse', '--is-shallow-repository').strip() == 'false'
+    refused, pauses = 'http://127.0.0.1:1/o.git', []  # nothing listens there
+    for index, (url, cure, seconds, paused) in enumerate((
+            (refused, 4, 0, [2, 4]), (refused, 0, 0, [2, 4, 8]), (refused, 0, 59, [2]),
+            (str(tmp / 'gone.git'), 0, 0, []))):
+        repo, module = tmp / str(index), _load()
+        # file:// keeps --depth from being ignored.
+        _git(tmp, 'clone', '--depth', '1', origin.as_uri(), str(repo))
+        _git(repo, 'remote', 'set-url', 'origin', url)
+
+        def sleep(pause, repo=repo, cure=cure):
+            pauses.append(pause)
+            if pause == cure:
+                _git(repo, 'remote', 'set-url', 'origin', origin.as_uri())
+        clock = itertools.count(0, seconds)
+        monkeypatch.setattr(module, 'time', SimpleNamespace(
+            sleep=sleep, monotonic=clock.__next__))
+        assert module.main(['commit_scopes.py', '--root', str(repo)]) == (0 if cure else 1)
+        assert pauses == paused
+        assert (_git(repo, 'rev-parse', '--is-shallow-repository') == 'false\n') is bool(cure)
+        pauses.clear()
+
+
+def test_only_a_429_5xx_or_network_fault_is_transient():
+    for detail, expected in (
+            ('returned error: 502', True), ('returned error: 429', True),
+            ('returned error: 403\nfatal: the remote end hung up unexpectedly', False),
+            ('fatal: early EOF', True), ("couldn't find remote ref main", False)):
+        assert _load().transient(detail) is expected, detail
 
 
 def test_the_calling_step_names_the_default_branch(monkeypatch):

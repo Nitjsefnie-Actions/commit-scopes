@@ -12,6 +12,13 @@ from pathlib import Path
 # Named by the calling step.
 BASE_BRANCH = os.environ.get("COMMIT_SCOPES_DEFAULT_BRANCH") or "main"
 
+# The job's token, for the job's own server only and never in an argument. The
+# empty helper clears the runner's own, which would store the token.
+HELPER = f"credential.{os.environ.get('GITHUB_SERVER_URL') or 'https://github.com'}.helper="
+SIGN_IN = ("-c", HELPER, "-c", HELPER + (
+    '!f() { test "$1" = get && echo username=x-access-token'
+    ' && echo "password=$COMMIT_SCOPES_TOKEN"; }; f'))
+
 WORKFLOW_DIR = ".github/workflows"
 
 # A push event's `before`: lowercase hex, SHA-1 or SHA-256.
@@ -219,16 +226,25 @@ def fetch_base(root):
 
 def fetch_once(root):
     # actions/checkout fetches one commit of one ref, so a main that moved
-    # since is missing. Anonymous: checkouts set persist-credentials: false
-    # and the repository is public. --unshallow because the grafted boundary
-    # hides the head's ancestry, and a range against a base git cannot see
-    # into reports commits the head already carries.
+    # since is missing. --unshallow because the grafted boundary hides the
+    # head's ancestry, and a range against a base git cannot see into reports
+    # commits the head already carries.
     arguments = ["fetch", "--no-tags", "--quiet"]
     if git(root, "rev-parse", "--is-shallow-repository",
            what="ask whether the checkout is shallow").strip() == "true":
         arguments.append("--unshallow")
     arguments += ["origin", f"+refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}"]
-    git(root, *arguments, what=f"fetch origin/{BASE_BRANCH}")
+    what = f"fetch origin/{BASE_BRANCH}"
+    token = os.environ.get("COMMIT_SCOPES_TOKEN")
+    if token:  # a prompt would hang the job
+        os.environ.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    try:
+        git(root, *arguments, what=what)
+    except GateError as failure:
+        # A credential git already holds goes first.
+        if not token or "could not read Username" not in str(failure):
+            raise
+        git(root, *SIGN_IN, *arguments, what=what)
 
 
 # The scope has no edge whitespace, as pr_commits.py reads it. The type is

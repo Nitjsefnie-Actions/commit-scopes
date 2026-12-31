@@ -22,6 +22,7 @@ runs:
       env:
         COMMIT_SCOPES_ACTION_PATH: ${{ github.action_path }}
         COMMIT_SCOPES_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        COMMIT_SCOPES_TOKEN: ${{ github.token }}
         COMMIT_SCOPES_ROOT: ${{ inputs.root }}
         COMMIT_SCOPES_WORKFLOW_STEMS: ${{ inputs.workflow-stems }}
         COMMIT_SCOPES_PUSH_BEFORE: ${{ inputs.push-before }}

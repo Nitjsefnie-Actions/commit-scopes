@@ -54,7 +54,6 @@ scripts/ci/*
 !scripts/ci/commit_scopes.py
 !tests/
 tests/*
-!tests/_util.py
 !tests/conftest.py
 !tests/test_conftest.py
 !tests/test_commit_scopes.py

@@ -19,7 +19,7 @@ other failure is final at once.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Nitjsefnie-Actions/commit-scopes@20534b5fc127f996cc0877dadd829f4b81f15af8 # v1.1.1
+      - uses: Nitjsefnie-Actions/commit-scopes@bcacb3c1de1b6ee8186797e139545a4e0a39cac6 # v1.1.2
 ```
 
 Put the step in a job that is already a required check: a new job is a new

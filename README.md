@@ -10,7 +10,10 @@ leaving it as prose.
 ## Usage
 
 Run it in a job after the checkout, on the runner's `python3` (standard
-library only). The action fetches the repository's default branch itself.
+library only). The action fetches the repository's default branch itself, and
+retries that fetch up to three times, after 2, 4 and 8 seconds, when it fails on
+a network fault, HTTP 429 or 5xx; no retry starts after two minutes, and any
+other failure is final at once.
 
 ```yaml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

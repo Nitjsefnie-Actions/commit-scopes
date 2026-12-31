@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 # Named by the calling step.
@@ -15,6 +16,19 @@ WORKFLOW_DIR = ".github/workflows"
 
 # A push event's `before`: lowercase hex, SHA-1 or SHA-256.
 COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+# Seconds before each further fetch, and the seconds after which none starts.
+PAUSES = (2, 4, 8)
+RETRY_WINDOW = 120.0
+
+# Every phrase holds a space, which no repository name or URL does.
+STATUS = re.compile(r"returned error: (\d{3})\b")
+NETWORK = re.compile(
+    r"could not resolve host|name resolution|network is unreachable"
+    r"|connection (?:refused|reset|timed out)|failed to connect|could(?: not|n't) connect"
+    r"|operation timed out|empty reply from server|early eof|unexpected eof"
+    r"|hung up unexpectedly|not closed cleanly|non-properly terminated"
+    r"|handshake(?:\(\))? failed", re.IGNORECASE)
 
 
 class GateError(Exception):
@@ -181,7 +195,29 @@ def workflow_name_set(root, stems=False):
     return names
 
 
+def transient(detail):
+    # The status decides when there is one: git adds "hung up" to a 403 too.
+    status = STATUS.search(detail)
+    if status:
+        return status[1] == "429" or status[1].startswith("5")
+    return NETWORK.search(detail) is not None
+
+
 def fetch_base(root):
+    start = time.monotonic()
+    for pause in PAUSES:
+        try:
+            return fetch_once(root)
+        except GateError as failure:
+            late = time.monotonic() - start + pause > RETRY_WINDOW
+            if late or not transient(str(failure)):
+                raise
+            print(f"commit scopes: {failure}; retrying in {pause}s", file=sys.stderr)
+            time.sleep(pause)
+    return fetch_once(root)
+
+
+def fetch_once(root):
     # actions/checkout fetches one commit of one ref, so a main that moved
     # since is missing. Anonymous: checkouts set persist-credentials: false
     # and the repository is public. --unshallow because the grafted boundary

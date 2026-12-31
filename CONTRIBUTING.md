@@ -8,8 +8,8 @@ fakes only at the network boundary.
 ## Local setup
 
 Use Python 3.14 or 3.15. Bash and Git are required for the action-entrypoint
-test; the fixtures are local repositories with a filesystem remote, so the tests
-need no token and make no network call.
+test; the fixtures are local repositories with a filesystem or loopback remote, so
+the tests need no token and reach no other host.
 
 ```bash
 python3 -m venv .venv

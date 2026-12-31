@@ -1,6 +1,9 @@
 """The commit-scope gate, scripts/ci/commit_scopes.py, against fixture repositories with a local
 bare origin."""
+import base64
 import contextlib
+import functools
+import http.server
 import importlib.util
 import io
 import itertools
@@ -8,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -423,6 +427,7 @@ def test_composite_step_judges_the_workspace_it_runs_in(tmp):
             inputs = {'push-before': _git(repo, 'rev-parse', 'HEAD').strip()}
         values = {'${{ github.action_path }}': str(ROOT),
                   '${{ github.workspace }}': str(root / 'host'),  # a container job's host path
+                  '${{ github.token }}': 'job-token',
                   '${{ github.event.repository.default_branch }}': 'main'}
         for name, spec in metadata['inputs'].items():
             values[f'${{{{ inputs.{name} }}}}'] = inputs.get(name) or values.get(
@@ -434,3 +439,39 @@ def test_composite_step_judges_the_workspace_it_runs_in(tmp):
         done = subprocess.run([_action_bash(), '-c', run], cwd=root, env=environment,
                               capture_output=True, text=True, timeout=60, check=False)
         assert (done.returncode, done.stderr) == (code, ''), (subject, inputs, done.stdout)
+
+
+def test_a_private_repository_is_fetched_with_the_jobs_token(tmp):
+    step = yaml.safe_load((ROOT / 'action.yml').read_text(encoding='utf-8'))['runs']['steps'][0]
+    assert step['env']['COMMIT_SCOPES_TOKEN'] == '${{ github.token }}'
+    repo, origin = _fixture(tmp, head_subject='ci: clean')
+    _git(origin, 'update-server-info')
+    sent, wanted = [], 'Basic ' + base64.b64encode(b'x-access-token:job-token').decode()
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        """Asks for credentials, as GitHub does for a private repository."""
+        def do_GET(self):
+            sent.append(self.headers['Authorization'])
+            if sent[-1] == wanted:
+                super().do_GET()
+                return
+            self.send_response(401)
+            self.send_header('WWW-Authenticate', 'Basic realm="GitHub"')
+            self.end_headers()
+
+    with http.server.ThreadingHTTPServer(
+            ('127.0.0.1', 0), functools.partial(Handler, directory=origin)) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f'http://127.0.0.1:{server.server_port}'
+        _git(repo, 'remote', 'set-url', 'origin', url)
+        for host, token, code in ((url, 'job-token', 0), (url, 'expired', 1), (url, '', 1),
+                                  ('https://github.com', 'job-token', 1)):
+            sent.clear()
+            done = _run_gate(tmp, repo, env={
+                'GITHUB_SERVER_URL': host, 'COMMIT_SCOPES_TOKEN': token,
+                'GIT_TERMINAL_PROMPT': '0', 'GCM_INTERACTIVE': 'never'})
+            assert done.returncode == code, (host, token, done.stderr)
+            # No server but the job's own is sent the token.
+            assert any(sent) is (host == url and token != ''), (host, token, sent)
+            assert not token or token not in done.stdout + done.stderr
+        server.shutdown()

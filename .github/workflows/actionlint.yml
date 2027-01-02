@@ -114,7 +114,7 @@ jobs:
         # sdist the index serves. --retries covers 5xx transport failures.
         run: >-
           python -m pip install --require-hashes --only-binary=:all:
-          --retries 8 --timeout 60 -r requirements-zizmor.txt
+          --retries 10 --timeout 60 -r requirements-zizmor.txt
 
       - name: Install PyYAML
         # The actionlint step's wrapper generator imports yaml; PyYAML is a
@@ -122,7 +122,7 @@ jobs:
         # hash-pinned manifest, the same shape as requirements-zizmor.txt.
         run: >-
           python -m pip install --require-hashes --only-binary=:all:
-          --retries 8 --timeout 60 -r requirements-actionlint.txt
+          --retries 10 --timeout 60 -r requirements-actionlint.txt
 
       - name: actionlint
         id: actionlint
